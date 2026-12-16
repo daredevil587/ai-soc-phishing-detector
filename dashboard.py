@@ -1,153 +1,92 @@
-import streamlit as st
+"""Streamlit dashboard: check one email, or review the example queue."""
 import json
+from pathlib import Path
+
 import pandas as pd
-import plotly.graph_objects as go
-import matplotlib.pyplot as plt
-from ml_engine import get_model_accuracy
-from risk_engine import analyze_email
+import streamlit as st
 
-st.set_page_config(page_title="SOC Phishing Dashboard", layout="wide")
+from detector import SAMPLES, build_report
+from ml_engine import get_model_metrics
+from risk_engine import HIGH_RISK, MODEL_POINTS, SUSPICIOUS, analyze_email
 
-st.title("🛡 AI-Powered SOC Phishing Detection Dashboard")
+REPO = "https://github.com/daredevil587/ai-soc-phishing-detector"
 
-# =========================================================
-# ✍️ MANUAL EMAIL ANALYZER (RECRUITER DEMO MODE)
-# =========================================================
+st.set_page_config(page_title="Phishing email checker", page_icon="🛡️", layout="wide")
+st.title("Phishing email checker")
+st.write("Paste an email to get a risk score from 0 to 100 and the reasons behind it. "
+         "Nothing you paste is saved by this app.")
 
-st.markdown("---")
-st.header("✍️ Manual Email Analyzer (Demo Mode)")
 
-demo_sender = st.text_input("Sender Email", placeholder="example@domain.com")
-demo_subject = st.text_input("Email Subject", placeholder="Urgent: Verify your account")
-demo_body = st.text_area("Email Body", height=150, placeholder="Paste email content here...")
-demo_link = st.text_input("Optional Link (if email contains URL)")
+@st.cache_data
+def samples():
+    return json.loads(Path(SAMPLES).read_text(encoding="utf-8"))
 
-if st.button("🔍 Analyze This Email"):
 
-    if demo_subject or demo_body:
-        result = analyze_email(demo_sender, demo_subject, demo_body, demo_link)
+def show_result(result):
+    score = result["risk_score"]
+    box = st.error if score >= HIGH_RISK else st.warning if score >= SUSPICIOUS else st.success
+    box(f"**{score}/100: {result['classification']}**")
+    st.progress(score / 100)
+    left, right = st.columns(2)
+    left.metric("Points from rules", result["rule_score"])
+    right.metric("Points from the model", f"{result['ml_score']} of {MODEL_POINTS}")
+    st.subheader("Why")
+    for reason in result["reasons"] or ["No phishing signs found."]:
+        # Show links as code so nobody can click a live phishing link here.
+        st.markdown(f"- `{reason.replace('`', '')}`")
+    if score < SUSPICIOUS:
+        st.caption("A low score is not proof that an email is safe.")
 
-        st.subheader("🔎 Analysis Result")
 
-        col1, col2, col3 = st.columns(3)
+check, queue, accuracy = st.tabs(["Check an email", "Example queue", "How accurate is it?"])
 
-        col1.metric("Rule Score", result["rule_score"])
-        col2.metric("ML Score", result["ml_score"])
-        col3.metric("ML Probability", f"{result['ml_probability']}%")
+with check:
+    choice = st.selectbox("Start from an example", ["Write my own"] +
+                          [m["subject"] for m in samples()])
+    example = next((m for m in samples() if m["subject"] == choice), {})
+    with st.form("email"):
+        sender = st.text_input("Sender", example.get("sender", ""),
+                               placeholder="Name <name@company.com>")
+        subject = st.text_input("Subject", example.get("subject", ""))
+        body = st.text_area("Email text, including any links", example.get("body", ""),
+                            height=180)
+        verified = st.checkbox("My mail provider shows DMARC: PASS for this email",
+                               example.get("dmarc_pass", False),
+                               help="In Gmail, open the email, then the three dots, then "
+                                    "Show original.")
+        submitted = st.form_submit_button("Check this email", type="primary")
+    if submitted:
+        if sender or subject or body:
+            show_result(analyze_email(sender, subject, body, dmarc_pass=verified))
+        else:
+            st.info("Add a sender, subject or some email text first.")
 
-        fig_demo = go.Figure(go.Indicator(
-            mode="gauge+number",
-            value=result["risk_score"],
-            number={'suffix': "/100"},
-            title={'text': "Final Risk Score"},
-            gauge={
-                'axis': {'range': [0, 100]},
-                'bar': {'color': "red" if result["risk_score"] >= 70 else "orange"},
-                'steps': [
-                    {'range': [0, 35], 'color': "#00ff00"},
-                    {'range': [35, 70], 'color': "#ffaa00"},
-                    {'range': [70, 100], 'color': "#ff0000"}
-                ],
-            }
-        ))
+with queue:
+    st.write("Invented emails, scored live and sorted so the riskiest comes first.")
+    report = pd.DataFrame(build_report(samples())).sort_values("risk_score", ascending=False)
+    st.dataframe(
+        report[["risk_score", "classification", "sender", "subject", "reasons"]],
+        hide_index=True, width="stretch",
+        column_config={
+            "risk_score": st.column_config.ProgressColumn("Risk", min_value=0, max_value=100,
+                                                          format="%d"),
+            "classification": "Result", "sender": "Sender", "subject": "Subject",
+            "reasons": st.column_config.ListColumn("Reasons", width="large"),
+        })
+    st.download_button("Download as CSV", report.to_csv(index=False), "phishing_report.csv",
+                       "text/csv")
 
-        fig_demo.update_layout(height=300)
-        st.plotly_chart(fig_demo, width="stretch")
-
-        st.success(f"Classification: {result['classification']}")
-
-        if result["reasons"]:
-            st.write("**Reasons Detected:**")
-            for reason in result["reasons"]:
-                st.write("-", reason)
-    else:
-        st.warning("Please enter subject or body to analyze.")
-
-st.markdown("---")
-
-# =========================================================
-# 📬 GMAIL DASHBOARD SECTION (PUBLIC SAFE MODE)
-# =========================================================
-
-st.info("📌 Gmail scanning disabled in public demo version.")
-
-try:
-    with open("phishing_report.json", "r") as f:
-        data = json.load(f)
-
-    df = pd.DataFrame(data)
-
-    if df.empty:
-        st.warning("No emails analyzed yet.")
-        st.stop()
-
-    # 🚨 Alert Banner
-    if any(df["classification"] == "HIGH RISK - Likely Phishing"):
-        st.error("🚨 HIGH RISK PHISHING EMAIL DETECTED")
-
-    # 🤖 ML Accuracy
-    accuracy = get_model_accuracy()
-    if accuracy:
-        st.metric("🤖 ML Model Accuracy", f"{round(accuracy*100,2)}%")
-
-    # 🎯 ML Probability Gauge
-    max_prob = df["ml_probability"].max()
-
-    fig_prob = go.Figure(go.Indicator(
-        mode="gauge+number",
-        value=max_prob,
-        number={'suffix': "%"},
-        title={'text': "Highest ML Phishing Probability"},
-        gauge={
-            'axis': {'range': [0, 100]},
-            'bar': {'color': "red" if max_prob >= 70 else "orange"},
-            'steps': [
-                {'range': [0, 40], 'color': "#00ff00"},
-                {'range': [40, 70], 'color': "#ffaa00"},
-                {'range': [70, 100], 'color': "#ff0000"}
-            ],
-        }
-    ))
-
-    fig_prob.update_layout(height=300)
-    st.plotly_chart(fig_prob, width="stretch")
-
-    # ⚖ Rule vs ML Comparison
-    st.subheader("⚖ Rule Score vs ML Score Comparison")
-
-    comparison_df = df[["subject", "rule_score", "ml_score"]]
-    st.bar_chart(comparison_df.set_index("subject"))
-
-    # 📊 Detection Table
-    st.subheader("📊 Detection Breakdown")
-
-    st.dataframe(df[
-        [
-            "sender",
-            "rule_score",
-            "ml_score",
-            "ml_probability",
-            "risk_score",
-            "classification"
-        ]
-    ])
-
-    # 📈 Risk Distribution
-    st.subheader("📈 Risk Category Distribution")
-
-    fig2, ax = plt.subplots()
-    df["classification"].value_counts().plot.pie(autopct="%1.1f%%", ax=ax)
-    ax.set_ylabel("")
-    st.pyplot(fig2)
-
-    # ⬇ CSV Download
-    csv = df.to_csv(index=False).encode("utf-8")
-    st.download_button(
-        "⬇ Download Full Report (CSV)",
-        csv,
-        "phishing_report.csv",
-        "text/csv"
-    )
-
-except FileNotFoundError:
-    st.warning("No phishing_report.json found. Run detector locally to generate sample data.")
+with accuracy:
+    metrics = get_model_metrics()
+    app = metrics["full_app"]["flagged_for_review"]
+    st.write(f"Tested on {app['emails']:,} emails that were kept out of training.")
+    a, b, c = st.columns(3)
+    a.metric("Phishing caught", f"{app['recall']:.1%}")
+    b.metric("Real emails wrongly flagged", f"{app['false_alarm_rate']:.2%}")
+    c.metric("Newer phishing caught", f"{metrics['newest_phishing']['recall']:.1%}",
+             help="Trained on older phishing only, then tested on phishing from "
+                  f"{metrics['newest_phishing']['from'][:4]} to "
+                  f"{metrics['newest_phishing']['to'][:4]}.")
+    st.write("The legitimate training emails are mostly from 2000 to 2008, so modern "
+             "account alerts and payslips can score too high. The full results and limits "
+             f"are in the [README]({REPO}#limits).")

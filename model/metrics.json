@@ -1,0 +1,87 @@
+{
+  "held_out_test": {
+    "emails": 7847,
+    "phishing_caught": 901,
+    "phishing_missed": 16,
+    "false_alarms": 14,
+    "legitimate_passed": 6916,
+    "precision": 0.9847,
+    "recall": 0.9826,
+    "false_alarm_rate": 0.002,
+    "roc_auc": 0.999
+  },
+  "training_emails": 31388,
+  "training_phishing": 3668,
+  "unseen_archive": {
+    "Enron": {
+      "emails": 14270,
+      "phishing_caught": 0,
+      "phishing_missed": 0,
+      "false_alarms": 784,
+      "legitimate_passed": 13486,
+      "precision": 0.0,
+      "recall": null,
+      "false_alarm_rate": 0.0549
+    },
+    "SpamAssasin": {
+      "emails": 4054,
+      "phishing_caught": 0,
+      "phishing_missed": 0,
+      "false_alarms": 9,
+      "legitimate_passed": 4045,
+      "precision": 0.0,
+      "recall": null,
+      "false_alarm_rate": 0.0022
+    },
+    "CEAS_08": {
+      "emails": 16326,
+      "phishing_caught": 0,
+      "phishing_missed": 0,
+      "false_alarms": 454,
+      "legitimate_passed": 15872,
+      "precision": 0.0,
+      "recall": null,
+      "false_alarm_rate": 0.0278
+    },
+    "Nazario": {
+      "emails": 1496,
+      "phishing_caught": 197,
+      "phishing_missed": 1299,
+      "false_alarms": 0,
+      "legitimate_passed": 0,
+      "precision": 1.0,
+      "recall": 0.1317,
+      "false_alarm_rate": null
+    }
+  },
+  "newest_phishing": {
+    "from": "2020-02-28",
+    "to": "2022-12-27",
+    "emails": 371,
+    "phishing_caught": 344,
+    "recall": 0.9272
+  },
+  "ordinary_spam_flagged_rate": 0.0427,
+  "full_app": {
+    "flagged_for_review": {
+      "emails": 7847,
+      "phishing_caught": 903,
+      "phishing_missed": 14,
+      "false_alarms": 15,
+      "legitimate_passed": 6915,
+      "precision": 0.9837,
+      "recall": 0.9847,
+      "false_alarm_rate": 0.0022
+    },
+    "high_risk": {
+      "emails": 7847,
+      "phishing_caught": 410,
+      "phishing_missed": 507,
+      "false_alarms": 0,
+      "legitimate_passed": 6930,
+      "precision": 1.0,
+      "recall": 0.4471,
+      "false_alarm_rate": 0.0
+    }
+  }
+}
