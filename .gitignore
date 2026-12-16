@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.streamlit/secrets.toml
+.env
+
+# Training data and scan results can contain real emails
+data/
+phishing_report.json
+*.log

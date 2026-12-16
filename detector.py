@@ -1,85 +1,63 @@
-from gmail_reader import fetch_last_emails
-from risk_engine import analyze_email
-import re
+"""Command line: scan recent Gmail messages, or the built-in example emails.
+
+    python detector.py --demo
+    python detector.py --count 10
+"""
+import argparse
+import getpass
 import json
-import datetime
-import logging
+from datetime import datetime, timezone
+from pathlib import Path
 
-# ----------------------------
-# Gmail Credentials
-# ----------------------------
-email_user = input("Enter your Gmail: ")
-email_pass = input("Enter your Gmail App Password: ")
+from risk_engine import analyze_email
 
-# ----------------------------
-# Logging Configuration
-# ----------------------------
-logging.basicConfig(
-    filename="phishing_analyzer.log",
-    level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - %(message)s"
-)
+SAMPLES = Path(__file__).resolve().parent / "sample_emails.json"
 
-print("\n=== Gmail Phishing Analyzer (SOC Mode - IMAP Mode) ===\n")
 
-emails = fetch_last_emails(email_user, email_pass, count=5)
+def build_report(emails):
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return [{
+        "timestamp": now,
+        "sender": mail["sender"],
+        "subject": mail["subject"],
+        **analyze_email(mail["sender"], mail["subject"], mail["body"],
+                        dmarc_pass=mail.get("dmarc_pass", False)),
+    } for mail in emails]
 
-if not emails:
-    print("No emails fetched.")
-    exit()
 
-report = []
-timestamp = datetime.datetime.now().isoformat()
+def main():
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--demo", action="store_true", help="use the example emails")
+    parser.add_argument("--count", type=int, default=5, help="how many emails to scan")
+    parser.add_argument("--output", type=Path, default=Path("phishing_report.json"))
+    args = parser.parse_args()
 
-for i, email in enumerate(emails, start=1):
-    print(f"\n========== Email {i} ==========")
-
-    sender = email.get("sender", "")
-    subject = email.get("subject", "")
-    body = email.get("body", "")
-
-    links = re.findall(r'(https?://\S+)', body)
-    link = links[0] if links else ""
-
-    result = analyze_email(sender, subject, body, link)
-
-    print("From:", sender)
-    print("Subject:", subject)
-    print("Rule Score:", result["rule_score"])
-    print("ML Score:", result["ml_score"])
-    print("ML Probability:", result["ml_probability"], "%")
-    print("Final Risk Score:", result["risk_score"])
-    print("Classification:", result["classification"])
-
-    if result["reasons"]:
-        print("Reasons:")
-        for reason in result["reasons"]:
-            print("-", reason)
+    if args.demo:
+        emails = json.loads(SAMPLES.read_text(encoding="utf-8"))
     else:
-        print("No phishing indicators detected.")
+        from imapclient.exceptions import LoginError
 
-    report.append({
-        "timestamp": timestamp,
-        "email_number": i,
-        "sender": sender,
-        "subject": subject,
-        "rule_score": result["rule_score"],
-        "ml_score": result["ml_score"],
-        "ml_probability": result["ml_probability"],
-        "risk_score": result["risk_score"],
-        "classification": result["classification"],
-        "reasons": result["reasons"]
-    })
+        from gmail_reader import fetch_last_emails
+        user = input("Gmail address: ")
+        password = getpass.getpass("Gmail app password (hidden): ")
+        try:
+            emails = fetch_last_emails(user, password, args.count)
+        except LoginError:
+            raise SystemExit("Gmail rejected that sign-in. Check that you used an app "
+                             "password, not your normal one.")
+        except OSError as error:
+            raise SystemExit(f"Could not reach Gmail: {error}")
 
-    logging.info(
-        f"Analyzed Email {i} | Sender: {sender} | Final Risk: {result['risk_score']}"
-    )
+    report = build_report(emails)
+    for item in report:
+        print(f"\n{item['risk_score']:>3}/100  {item['classification']}")
+        print(f"  From:    {item['sender']}\n  Subject: {item['subject']}")
+        for reason in item["reasons"]:
+            print(f"  - {reason}")
+    args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(f"\nSaved {len(report)} results to {args.output}")
 
-# ----------------------------
-# Export JSON Report
-# ----------------------------
-with open("phishing_report.json", "w") as f:
-    json.dump(report, f, indent=4)
 
-print("\n✅ JSON security report generated: phishing_report.json")
-print("✅ Log file generated: phishing_analyzer.log")
+if __name__ == "__main__":
+    main()

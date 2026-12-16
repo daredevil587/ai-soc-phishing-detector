@@ -1,64 +1,55 @@
-import joblib
-import os
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score
+"""Score text with the trained phishing model.
 
-MODEL_FILE = "phishing_model.pkl"
-VECTORIZER_FILE = "vectorizer.pkl"
-ACCURACY_FILE = "model_accuracy.pkl"
+The model is a TF-IDF + logistic regression classifier trained by
+training/train_model.py and stored as compressed JSON. It is not a pickle on
+purpose: loading a pickle can run code, so a swapped file would be a way in.
+"""
+import gzip
+import json
+import math
+from collections import Counter
+from functools import lru_cache
+from pathlib import Path
 
+from text_features import tokenize
 
-def train_demo_model():
-    # Simple demo dataset
-    texts = [
-        "Your account has been suspended verify immediately",
-        "Urgent payment required click this link",
-        "Invoice attached for your review",
-        "Meeting scheduled for tomorrow",
-        "Your bank account is blocked verify now",
-        "Lunch tomorrow?",
-        "Project update attached",
-        "Reset your password immediately"
-    ]
-
-    labels = [1, 1, 1, 0, 1, 0, 0, 1]  # 1 = phishing, 0 = safe
-
-    vectorizer = TfidfVectorizer()
-    X = vectorizer.fit_transform(texts)
-
-    model = LogisticRegression()
-    model.fit(X, labels)
-
-    # Calculate training accuracy
-    predictions = model.predict(X)
-    accuracy = accuracy_score(labels, predictions)
-
-    # Save everything
-    joblib.dump(model, MODEL_FILE)
-    joblib.dump(vectorizer, VECTORIZER_FILE)
-    joblib.dump(accuracy, ACCURACY_FILE)
+MODEL_DIR = Path(__file__).resolve().parent / "model"
 
 
+@lru_cache(maxsize=1)
 def load_model():
-    if not os.path.exists(MODEL_FILE):
-        train_demo_model()
+    with gzip.open(MODEL_DIR / "phishing_model.json.gz", "rt", encoding="utf-8") as f:
+        return json.load(f)
 
-    model = joblib.load(MODEL_FILE)
-    vectorizer = joblib.load(VECTORIZER_FILE)
 
-    return model, vectorizer
+@lru_cache(maxsize=1)
+def get_model_metrics():
+    """Results on emails the model never saw in training."""
+    return json.loads((MODEL_DIR / "metrics.json").read_text(encoding="utf-8"))
+
+
+def _contributions(text):
+    """How much each known term pushes the score up (+) or down (-)."""
+    terms = load_model()["terms"]
+    weighted = {}
+    for term, count in Counter(tokenize(text)).items():
+        if term in terms:
+            idf, coef = terms[term]
+            weighted[term] = ((1 + math.log(count)) * idf, coef)
+    norm = math.sqrt(sum(w * w for w, _ in weighted.values())) or 1.0
+    return {term: w / norm * coef for term, (w, coef) in weighted.items()}
 
 
 def predict_phishing(text):
-    model, vectorizer = load_model()
-    X = vectorizer.transform([text])
-    probability = model.predict_proba(X)[0][1]  # phishing probability
-    return probability
+    """Probability from 0 to 1 that the text is phishing."""
+    contributions = _contributions(text)
+    if not contributions:
+        return 0.0  # nothing recognisable to judge, so leave it to the rules
+    z = load_model()["intercept"] + sum(contributions.values())
+    return 1 / (1 + math.exp(-max(-35.0, min(35.0, z))))
 
 
-def get_model_accuracy():
-    if not os.path.exists(ACCURACY_FILE):
-        train_demo_model()
-
-    return joblib.load(ACCURACY_FILE)
+def top_phishing_terms(text, limit=5):
+    """The words that pushed the score up the most, for the analyst to read."""
+    ranked = sorted(_contributions(text).items(), key=lambda item: -item[1])
+    return [term for term, value in ranked[:limit] if value > 0]

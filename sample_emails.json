@@ -1,0 +1,33 @@
+[
+  {
+    "sender": "PayPal <security@paypa1.com>",
+    "subject": "Urgent: verify your account",
+    "body": "Your account has been limited. Verify your account immediately at http://paypal.com.secure-login.example/verify or it will be closed."
+  },
+  {
+    "sender": "Microsoft 365 <admin@mail-365.example>",
+    "subject": "Password expires today",
+    "body": "Your password expires today. Click here to keep the same password and validate your mailbox: https://bit.ly/example"
+  },
+  {
+    "sender": "Document Centre <share@files.example>",
+    "subject": "Document shared with you",
+    "body": "Please view the document and sign in to continue: https://google.com:443@evil.example/login"
+  },
+  {
+    "sender": "Royal Mail <info@parcel-fees.example>",
+    "subject": "Parcel held",
+    "body": "Your parcel is held. Pay the 1.99 fee to release your delivery: https://parcel-fees.example/pay"
+  },
+  {
+    "sender": "Google <no-reply@accounts.google.com>",
+    "subject": "Security alert",
+    "body": "We noticed a new sign-in to your Google Account on a Windows device. If this was you, you don't need to do anything. https://myaccount.google.com/notifications",
+    "dmarc_pass": true
+  },
+  {
+    "sender": "Sam <sam@student.example>",
+    "subject": "Lunch tomorrow?",
+    "body": "See you at 1pm in the canteen. Bring the notes from the networks lecture."
+  }
+]
